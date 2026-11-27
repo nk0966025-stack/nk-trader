@@ -917,7 +917,7 @@
 
     let currentBotState = false;
     let isSavingLocal = false;
-    let fallbackAudioCtx = null;
+    let voiceAudioPlayer = null;
 
     let accountsData = Array.from({ length: INITIAL_SLOT_COUNT }, (_, idx) => ({
       id: idx + 1,
@@ -939,99 +939,70 @@
       });
     }
 
-    function playAppVoiceFallback(isOn) {
+    function playVoiceViaAudioElement(phrase) {
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        if (!fallbackAudioCtx) fallbackAudioCtx = new AudioCtx();
-        if (fallbackAudioCtx.state === "suspended") {
-          fallbackAudioCtx.resume();
+        if (!voiceAudioPlayer) {
+          voiceAudioPlayer = new Audio();
         }
-        const now = fallbackAudioCtx.currentTime;
-        const notes = isOn ? [587.33, 783.99] : [523.25, 349.23];
-        notes.forEach((freq, idx) => {
-          const osc = fallbackAudioCtx.createOscillator();
-          const gain = fallbackAudioCtx.createGain();
-          osc.type = "sine";
-          const t0 = now + idx * 0.14;
-          osc.frequency.setValueAtTime(freq, t0);
-          gain.gain.setValueAtTime(0.001, t0);
-          gain.gain.exponentialRampToValueAtTime(0.14, t0 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
-          osc.connect(gain);
-          gain.connect(fallbackAudioCtx.destination);
-          osc.start(t0);
-          osc.stop(t0 + 0.2);
-        });
+        voiceAudioPlayer.pause();
+        const url =
+          "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=" +
+          encodeURIComponent(phrase);
+        voiceAudioPlayer.src = url;
+        voiceAudioPlayer.volume = 1.0;
+        const p = voiceAudioPlayer.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {});
+        }
       } catch (e) {}
     }
 
     function speakBotStatus(isOn) {
       const phrase = isOn
-        ? "Hello NK Trader, your EA is successfully on"
-        : "Hello NK Trader, your EA is successfully off";
+        ? "Hello NK Trader, your EA is active now"
+        : "Hello NK Trader, your EA is off now";
 
-      let speechTriggered = false;
+      let usedNativeSpeech = false;
 
       if ("speechSynthesis" in window) {
         try {
-          const triggerUtterance = () => {
-            try {
-              window.speechSynthesis.cancel();
-              const utter = new SpeechSynthesisUtterance(phrase);
-              utter.lang = "en-US";
-              utter.volume = 1.0;
-              utter.rate = 0.98;
-              utter.pitch = 1.15;
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(phrase);
+          utter.lang = "en-US";
+          utter.volume = 1.0;
+          utter.rate = 0.98;
+          utter.pitch = 1.15;
 
-              const voices = window.speechSynthesis.getVoices();
-              const femaleVoice =
-                voices.find((v) => /female|zira|samantha|victoria|google uk english female|google us english/i.test(v.name)) ||
-                voices.find((v) => /^en/i.test(v.lang));
-              if (femaleVoice) {
-                utter.voice = femaleVoice;
-              }
+          const voices = window.speechSynthesis.getVoices();
+          const femaleVoice =
+            voices.find((v) => /female|zira|samantha|victoria|google uk english female|google us english/i.test(v.name)) ||
+            voices.find((v) => /^en/i.test(v.lang));
+          if (femaleVoice) {
+            utter.voice = femaleVoice;
+          }
 
-              utter.onerror = () => {
-                playAppVoiceFallback(isOn);
-              };
-
-              window.speechSynthesis.speak(utter);
-              speechTriggered = true;
-            } catch (err) {
-              playAppVoiceFallback(isOn);
-            }
+          utter.onerror = () => {
+            playVoiceViaAudioElement(phrase);
           };
 
-          const list = window.speechSynthesis.getVoices();
-          if (!list || list.length === 0) {
-            window.speechSynthesis.onvoiceschanged = () => {
-              triggerUtterance();
-              window.speechSynthesis.onvoiceschanged = null;
-            };
-            setTimeout(() => {
-              if (!speechTriggered) {
-                triggerUtterance();
-                setTimeout(() => {
-                  if (window.speechSynthesis && !window.speechSynthesis.speaking) {
-                    playAppVoiceFallback(isOn);
-                  }
-                }, 350);
-              }
-            }, 150);
-          } else {
-            triggerUtterance();
-            setTimeout(() => {
-              if (window.speechSynthesis && !window.speechSynthesis.speaking) {
-                playAppVoiceFallback(isOn);
-              }
-            }, 350);
-          }
-          return;
-        } catch (e) {}
+          window.speechSynthesis.speak(utter);
+          usedNativeSpeech = true;
+        } catch (e) {
+          usedNativeSpeech = false;
+        }
       }
 
-      playAppVoiceFallback(isOn);
+      if (!usedNativeSpeech) {
+        playVoiceViaAudioElement(phrase);
+      } else {
+        setTimeout(() => {
+          try {
+            if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+              playVoiceViaAudioElement(phrase);
+            }
+          } catch (e) {}
+        }, 450);
+      }
     }
 
     if ("speechSynthesis" in window) {
