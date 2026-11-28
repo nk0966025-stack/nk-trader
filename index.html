@@ -611,9 +611,6 @@
   </style>
 </head>
 <body>
-  <audio id="audioEaOn" preload="auto" src="https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=Hello%20NK%20Trader%2C%20your%20EA%20is%20active%20now"></audio>
-  <audio id="audioEaOff" preload="auto" src="https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=Hello%20NK%20Trader%2C%20your%20EA%20is%20off%20now"></audio>
-
   <div id="screenRoot" class="app-screen">
     <div class="jinn-bg-layer" aria-hidden="true">
       <svg class="jinn-svg" viewBox="0 0 500 820" preserveAspectRatio="xMidYMid slice">
@@ -934,8 +931,6 @@
     const roundToggleBtn = document.getElementById("roundToggleBtn");
     const roundMainText = document.getElementById("roundMainText");
     const roundSubText = document.getElementById("roundSubText");
-    const audioEaOn = document.getElementById("audioEaOn");
-    const audioEaOff = document.getElementById("audioEaOff");
 
     function switchPage(pageNum) {
       [1, 2, 3].forEach((n) => {
@@ -945,36 +940,11 @@
     }
 
     function speakBotStatus(isOn) {
+      if (!("speechSynthesis" in window)) return;
       const phrase = isOn
         ? "Hello NK Trader, your EA is active now"
         : "Hello NK Trader, your EA is off now";
 
-      try {
-        const targetAudio = isOn ? audioEaOn : audioEaOff;
-        const otherAudio = isOn ? audioEaOff : audioEaOn;
-        if (otherAudio) {
-          otherAudio.pause();
-          otherAudio.currentTime = 0;
-        }
-        if (targetAudio) {
-          targetAudio.pause();
-          targetAudio.currentTime = 0;
-          targetAudio.volume = 1.0;
-          const playPromise = targetAudio.play();
-          if (playPromise && typeof playPromise.then === "function") {
-            playPromise.catch(() => {
-              triggerWebSpeech(phrase);
-            });
-            return;
-          }
-        }
-      } catch (e) {}
-
-      triggerWebSpeech(phrase);
-    }
-
-    function triggerWebSpeech(phrase) {
-      if (!("speechSynthesis" in window)) return;
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(phrase);
