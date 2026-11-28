@@ -611,6 +611,9 @@
   </style>
 </head>
 <body>
+  <audio id="audioEaOn" preload="auto" src="https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=Hello%20NK%20Trader%2C%20your%20EA%20is%20active%20now"></audio>
+  <audio id="audioEaOff" preload="auto" src="https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=Hello%20NK%20Trader%2C%20your%20EA%20is%20off%20now"></audio>
+
   <div id="screenRoot" class="app-screen">
     <div class="jinn-bg-layer" aria-hidden="true">
       <svg class="jinn-svg" viewBox="0 0 500 820" preserveAspectRatio="xMidYMid slice">
@@ -912,12 +915,12 @@
   </div>
 
   <script>
-    const FIREBASE_URL = "https://nktrader-bot-default-rtdb.firebaseio.com/.json";
+    const FIREBASE_BASE = "https://nktrader-bot-default-rtdb.firebaseio.com";
+    const FIREBASE_URL = FIREBASE_BASE + "/.json";
     const INITIAL_SLOT_COUNT = 50;
 
     let currentBotState = false;
     let isSavingLocal = false;
-    let voiceAudioPlayer = null;
 
     let accountsData = Array.from({ length: INITIAL_SLOT_COUNT }, (_, idx) => ({
       id: idx + 1,
@@ -931,6 +934,8 @@
     const roundToggleBtn = document.getElementById("roundToggleBtn");
     const roundMainText = document.getElementById("roundMainText");
     const roundSubText = document.getElementById("roundSubText");
+    const audioEaOn = document.getElementById("audioEaOn");
+    const audioEaOff = document.getElementById("audioEaOff");
 
     function switchPage(pageNum) {
       [1, 2, 3].forEach((n) => {
@@ -939,70 +944,54 @@
       });
     }
 
-    function playVoiceViaAudioElement(phrase) {
-      try {
-        if (!voiceAudioPlayer) {
-          voiceAudioPlayer = new Audio();
-        }
-        voiceAudioPlayer.pause();
-        const url =
-          "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=" +
-          encodeURIComponent(phrase);
-        voiceAudioPlayer.src = url;
-        voiceAudioPlayer.volume = 1.0;
-        const p = voiceAudioPlayer.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {});
-        }
-      } catch (e) {}
-    }
-
     function speakBotStatus(isOn) {
       const phrase = isOn
         ? "Hello NK Trader, your EA is active now"
         : "Hello NK Trader, your EA is off now";
 
-      let usedNativeSpeech = false;
-
-      if ("speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(phrase);
-          utter.lang = "en-US";
-          utter.volume = 1.0;
-          utter.rate = 0.98;
-          utter.pitch = 1.15;
-
-          const voices = window.speechSynthesis.getVoices();
-          const femaleVoice =
-            voices.find((v) => /female|zira|samantha|victoria|google uk english female|google us english/i.test(v.name)) ||
-            voices.find((v) => /^en/i.test(v.lang));
-          if (femaleVoice) {
-            utter.voice = femaleVoice;
-          }
-
-          utter.onerror = () => {
-            playVoiceViaAudioElement(phrase);
-          };
-
-          window.speechSynthesis.speak(utter);
-          usedNativeSpeech = true;
-        } catch (e) {
-          usedNativeSpeech = false;
+      try {
+        const targetAudio = isOn ? audioEaOn : audioEaOff;
+        const otherAudio = isOn ? audioEaOff : audioEaOn;
+        if (otherAudio) {
+          otherAudio.pause();
+          otherAudio.currentTime = 0;
         }
-      }
+        if (targetAudio) {
+          targetAudio.pause();
+          targetAudio.currentTime = 0;
+          targetAudio.volume = 1.0;
+          const playPromise = targetAudio.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise.catch(() => {
+              triggerWebSpeech(phrase);
+            });
+            return;
+          }
+        }
+      } catch (e) {}
 
-      if (!usedNativeSpeech) {
-        playVoiceViaAudioElement(phrase);
-      } else {
-        setTimeout(() => {
-          try {
-            if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
-              playVoiceViaAudioElement(phrase);
-            }
-          } catch (e) {}
-        }, 450);
-      }
+      triggerWebSpeech(phrase);
+    }
+
+    function triggerWebSpeech(phrase) {
+      if (!("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(phrase);
+        utter.lang = "en-US";
+        utter.volume = 1.0;
+        utter.rate = 0.98;
+        utter.pitch = 1.15;
+
+        const voices = window.speechSynthesis.getVoices();
+        const femaleVoice =
+          voices.find((v) => /female|zira|samantha|victoria|google uk english female|google us english/i.test(v.name)) ||
+          voices.find((v) => /^en/i.test(v.lang));
+        if (femaleVoice) {
+          utter.voice = femaleVoice;
+        }
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
     }
 
     if ("speechSynthesis" in window) {
@@ -1249,20 +1238,31 @@
         }
       });
 
+      const activeAllowedCount = Object.values(allowedAccountsMap).filter(Boolean).length;
+
       isSavingLocal = true;
       try {
         feedback.textContent = "Saving allowed accounts...";
-        const res = await fetch(FIREBASE_URL, {
+
+        const resMap = await fetch(FIREBASE_BASE + "/allowedAccountsMap.json", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(allowedAccountsMap)
+        });
+        if (!resMap.ok) throw new Error("Save failed");
+
+        await fetch(FIREBASE_URL, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            allowedAccountsMap: allowedAccountsMap,
             allowedAccountsList: allowedAccountsList,
+            accountAuthMode: "strict_allowlist",
             accountsUpdatedAt: Date.now()
           })
         });
-        if (!res.ok) throw new Error("Save failed");
-        feedback.textContent = "Allowed accounts saved (" + Object.keys(allowedAccountsMap).length + " accounts).";
+
+        feedback.textContent =
+          "Saved! Allowed: " + activeAllowedCount + " (Total listed: " + Object.keys(allowedAccountsMap).length + ").";
       } catch (err) {
         feedback.textContent = "Error saving accounts.";
       } finally {
